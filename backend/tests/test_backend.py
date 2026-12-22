@@ -267,3 +267,38 @@ def test_ai_calls_are_logged_with_who_and_what(api):
     assert all(r["ok"] for r in rows)
     failed = api.sql("select count(*) as n from jobs where status = 'failed'")[0]["n"]
     assert failed == 0, api.sql("select kind, last_error from jobs where status = 'failed'")
+
+
+def test_jobs_run_without_a_worker_through_tick_and_cron(api):
+    """Vercel mode: no always-on worker. The app's tick and the daily cron run queued and scheduled jobs."""
+    from app import config
+    api.sql("delete from jobs")
+    h = api.sign_in(SOKHA)
+    assert api.post("/v1/jobs/tick").status_code == 401                     # signed-in people only
+    out = api.post("/v1/jobs/tick", headers=h).json()
+    assert out["ran"] >= 4 and out["waiting"] == 0                          # the schedule ran once: notifications, refunds, follow-ups, rematch…
+    kinds = {r["kind"] for r in api.sql("select distinct kind from jobs where status = 'done'")}
+    assert {"deliver_notifications", "refunds", "follow_up_scan", "rematch", "match_listing"} <= kinds
+    again = api.post("/v1/jobs/tick", headers=h).json()
+    assert again["ran"] == 0                                                 # nothing is due twice
+    object.__setattr__(config.settings, "cron_secret", "s3cret")
+    try:
+        assert api.get("/cron/tick").status_code == 401
+        assert api.get("/cron/tick", headers={"Authorization": "Bearer s3cret"}).status_code == 200
+    finally:
+        object.__setattr__(config.settings, "cron_secret", "")
+
+
+def test_vercel_entry_strips_the_api_prefix(database):
+    import importlib.util
+    import pathlib
+    from fastapi.testclient import TestClient
+    spec = importlib.util.spec_from_file_location("vercel_index", pathlib.Path(__file__).resolve().parents[2] / "api/index.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    with TestClient(mod.app) as c:
+        assert c.get("/api/health").json()["database"] is True
+        assert c.get("/api/config").json()["api"] == "/api"
+        tok = c.post("/api/v1/auth/dev-sign-in", json={"email": SOKHA, "password": "demo1234"}).json()["access_token"]
+        assert c.get("/api/v1/me", headers={"Authorization": f"Bearer {tok}"}).json()["org"]["name"] == "Mekong Youth Network"
+        assert c.post("/api/telegram/webhook", json={}).status_code == 200

@@ -127,6 +127,12 @@ def _clean_path(org_id: str, path: str) -> str:
     return path
 
 
+def service_headers() -> dict:
+    """The new secret keys (sb_secret_…) go in the apikey header only; the legacy service_role JWT also as a Bearer token."""
+    k = settings.supabase_service_role_key
+    return {"apikey": k} if k.startswith("sb_") else {"apikey": k, "Authorization": f"Bearer {k}"}
+
+
 async def download(org_id: str, path: str) -> bytes:
     """A file from the org's own folder: Supabase Storage (service role, after the folder check) or, in local
     development, the FILES_DIR folder."""
@@ -138,7 +144,7 @@ async def download(org_id: str, path: str) -> bytes:
         return f.read_bytes()
     async with httpx.AsyncClient(timeout=60) as c:
         r = await c.get(f"{settings.supabase_url}/storage/v1/object/{settings.storage_bucket}/{path}",
-                        headers={"apikey": settings.supabase_service_role_key, "Authorization": f"Bearer {settings.supabase_service_role_key}"})
+                        headers=service_headers())
     if r.status_code in (400, 404):
         raise HTTPException(404, "That file wasn't found. Upload it again.")
     if r.status_code >= 400:

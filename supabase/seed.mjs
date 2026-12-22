@@ -108,7 +108,7 @@ export function toSql({ tables }, { withUsers = false } = {}) {
 
 async function api(pathname, init = {}) {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const r = await fetch(`${process.env.SUPABASE_URL}${pathname}`, { ...init, headers: { apikey: key, Authorization: `Bearer ${key}`, "content-type": "application/json", ...(init.headers || {}) } });
+  const r = await fetch(`${process.env.SUPABASE_URL}${pathname}`, { ...init, headers: { apikey: key, ...(key.startsWith("sb_") ? {} : { Authorization: `Bearer ${key}` }), "content-type": "application/json", ...(init.headers || {}) } });
   const text = await r.text();
   const body = text ? JSON.parse(text) : null;
   if (!r.ok) throw new Error(`${pathname}: ${r.status} ${text.slice(0, 300)}`);

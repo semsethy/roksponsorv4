@@ -7,7 +7,7 @@ backend: business rules, AI, the Telegram bot, background jobs and three AI agen
 Organizer / Sponsor
       │
       ▼
-Vercel: RokSponsor web app (public/, HTML + JS)  ── /api/* forwarded ──►  FastAPI backend (backend/, Render · Singapore)
+Vercel: RokSponsor web app (public/, HTML + JS)  ── /api/* ──►  FastAPI backend (backend/: on Vercel via api/index.py, or Render)
       │                                                                     ├─ services/    business rules: requests, credits, plans, privacy
       │ sign-in, file upload                                                ├─ graphs/      LangGraph steps for each AI feature
       ▼                                                                     ├─ ai/gateway   every model call: routing, typed output, logging
@@ -57,33 +57,58 @@ cd .. && node dev.mjs            # http://localhost:5173, /api → localhost:800
 
 With no backend running, `node dev.mjs` still works in **demo mode** (data in the browser), as before.
 
-## Deploy (official setup)
+## Deploy
 
-Everything goes in **Singapore**, the closest region to Cambodia.
+There are two ways to host it. Both use Supabase for the database, sign-in and files.
 
-### 1. Supabase (database, sign-in, files)
-1. Create a project in **Southeast Asia (Singapore)** on the Pro plan.
+| | **A. Everything on Vercel** (free, for now) | **B. Vercel + Render** (when you have real users) |
+|---|---|---|
+| Website | Vercel | Vercel |
+| Backend | Vercel (one Python function, `api/index.py`) | Render, Docker, always on |
+| Background jobs | Run when someone has the app open (every 30 s), plus once a day by Vercel Cron | A worker runs them within seconds, all the time |
+| Cost | $0 on Vercel Hobby and Supabase Free | About $7–14/month on Render, plus Supabase Pro |
+| Config file | `vercel.json` (as it is) | Replace `vercel.json` with `vercel.render.json` |
+
+Moving from A to B later needs no code change: only the config file and where the environment variables live.
+
+### 1. Supabase (both options)
+1. Create a project in **Southeast Asia (Singapore)**. The Free plan is fine for testing, but it pauses after 7 days with no use. Use Pro for real users.
 2. In the SQL editor, run `supabase/schema.sql`. You can run it again safely later.
 3. **Authentication → URL configuration:** set the site URL to your Vercel domain, and add `https://YOUR-APP/#/signin` as a redirect.
-4. **Authentication → SMTP:** connect your own email sender (Resend or similar). The built-in sender is for testing only.
-5. **Database → Extensions:** turn on `vector` (optional, for similarity search at scale).
-6. Optional demo accounts: `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… node supabase/seed.mjs`. Before launch, hide them:
+4. **Authentication → SMTP:** before real users, connect your own email sender (Resend or similar).
+5. Collect four values:
+   - **Project URL:** Project Settings → Data API.
+   - **Publishable key** (`sb_publishable_…`) and **secret key** (`sb_secret_…`): Project Settings → API Keys.
+   - **Connection string:** the **Connect** button → **Direct** tab → **Transaction pooler** for Vercel, or **Session pooler** for Render. Put your database password in it.
+6. Optional demo accounts: `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=<secret key> node supabase/seed.mjs`. Before launch, hide them:
    `update settings set value = 'false' where key = 'demo_accounts';`
 
-### 2. Backend and worker (Render, Docker)
-`render.yaml` creates two services from `backend/Dockerfile`: `roksponsor-api` (web) and `roksponsor-worker` (`python -m app.worker`).
-Fill in the environment group with the values from `backend/.env.example`. `DATABASE_URL` is Supabase's **Session pooler** connection string.
-Check `https://roksponsor-api.onrender.com/health`.
+### 2A. Everything on Vercel
+1. Import the GitHub repo in Vercel. Leave the framework as **Other**; `vercel.json` already sets everything up: the website from `public/`, and `/api/*` going to the backend function.
+2. **Settings → Environment Variables:** add the backend values (all explained in `backend/.env.example`):
 
-To keep costs down, you can run one service with `WORKER_IN_API=true` instead of two. Google Cloud Run (`asia-southeast1`) or any Docker host works the same way.
+   | Name | Value |
+   |---|---|
+   | `DATABASE_URL` | the Transaction pooler string (port 6543) |
+   | `SUPABASE_URL` | Project URL |
+   | `SUPABASE_ANON_KEY` | publishable key |
+   | `SUPABASE_SERVICE_ROLE_KEY` | secret key |
+   | `GEMINI_API_KEY` | from Google AI Studio |
+   | `APP_URL` | your Vercel address, e.g. `https://roksponsor.vercel.app` |
+   | `CRON_SECRET` | any long random string |
+   | `DB_POOL_MAX` | `3` |
+   | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | when you set up the bot |
 
-### 3. Frontend (Vercel)
-1. In `vercel.json`, replace `https://YOUR-BACKEND.onrender.com` with your API's URL.
-2. Import the repo in Vercel. The output directory is `public` and there's no build step. No environment variables are needed: the browser gets its public settings from the backend's `/config`.
-3. Add your domain.
+   Leave `WORKER_IN_API` unset (false).
+3. Redeploy, then open `https://YOUR-APP.vercel.app/api/health`. It should show `"ok": true` and `"database": true`.
+4. Optional: for background jobs even when nobody has the app open, make a free job at cron-job.org that calls `https://YOUR-APP.vercel.app/api/cron/tick` every 5 minutes, with the header `Authorization: Bearer <CRON_SECRET>`.
 
-### 4. Telegram bot
-Create the bot with @BotFather and put the token in the backend's environment. Then point the bot at the backend:
+### 2B. Website on Vercel, backend on Render
+1. `render.yaml` creates `roksponsor-api` (web) and `roksponsor-worker` (`python -m app.worker`) in Singapore, from `backend/Dockerfile`. Fill in the same values as above, but use the **Session pooler** string, and leave out `CRON_SECRET` and `DB_POOL_MAX`. For one service only, set `WORKER_IN_API=true` and delete the worker.
+2. Replace `vercel.json` with `vercel.render.json`, and put your Render API address in it. Vercel then needs no environment variables.
+
+### 3. Telegram bot
+Create the bot with @BotFather and add its token where the backend runs (Vercel or Render). Then point the bot at the backend:
 
 ```sh
 curl "https://api.telegram.org/bot<TOKEN>/setWebhook" \
@@ -103,7 +128,7 @@ curl "https://api.telegram.org/bot<TOKEN>/setWebhook" \
 | Money | `GET /v1/wallet` · `POST /v1/wallet/buy` · `GET /v1/billing` · `POST /v1/billing/plan` · `GET/PUT /v1/budget` |
 | Agents | `GET /v1/suggestions` · `POST /v1/suggestions/{id}` · `GET /v1/approvals` · `POST /v1/approvals/{id}/approve · dismiss` |
 | AI | `POST /v1/proposals/process` · `/events/describe` · `/match/listings` · `/match/events` · `/requests/suggest-tiers` · `/requests/score` · `/requests/draft-note` · `/reports/draft` · `/requests/draft-decline` · `/listings/draft-from-policy` · `/listings/interpret-requirement` · `/listings/suggest-criteria` · `/ai/chat` |
-| Other | `GET /v1/notifications` · `POST /v1/notifications/read` · `GET /v1/changes` · `GET /config` · `GET /health` · `POST /telegram/webhook` |
+| Other | `GET /v1/notifications` · `POST /v1/notifications/read` · `GET /v1/changes` · `POST /v1/jobs/tick` · `GET /cron/tick` · `GET /config` · `GET /health` · `POST /telegram/webhook` |
 
 Errors are always `{"error": "plain message"}` and the app shows them as they are.
 
@@ -125,7 +150,7 @@ cd backend && pip install -r requirements.txt -r requirements-dev.txt
 PG_TEST_ADMIN="postgresql://postgres@localhost:5432/postgres" pytest
 ```
 
-The run has 35 tests:
+The run has 37 tests:
 - **AI graphs** with a deliberately imperfect fake model: wrong page numbers, invented needs and numbers, gives that don't exist, limits exceeded. Code must catch every one. Also real PDF, Word and scanned files, and parity between `rules.py` and `fit.js`.
 - **The whole backend on a real Postgres:**
   - the browser has no table access, and contacts stay private until two orgs are talking;
@@ -135,7 +160,8 @@ The run has 35 tests:
   - the worker delivers notifications;
   - matching suggests both sides and never suggests a pair that already has a request;
   - the follow-up agent pauses for approval and never names the wrong company;
-  - AI calls are logged with their job.
+  - AI calls are logged with their job;
+  - jobs run without a worker (the app's tick and the daily cron), and the Vercel entry point serves `/api/...`.
 
 ## Before launch
 

@@ -56,6 +56,8 @@ class Settings:
 
     # worker and agents
     worker_in_api: bool = field(default_factory=lambda: _bool("WORKER_IN_API"))  # one process does both (small deployments)
+    tick_seconds: float = field(default_factory=lambda: float(_env("TICK_SECONDS", "20")))      # serverless: time per /v1/jobs/tick
+    cron_secret: str = field(default_factory=lambda: _env("CRON_SECRET"))
     follow_up_after_days: int = field(default_factory=lambda: int(_env("FOLLOW_UP_AFTER_DAYS", "4")))
     follow_up_max: int = field(default_factory=lambda: int(_env("FOLLOW_UP_MAX", "2")))
     suggest_min_score: int = field(default_factory=lambda: int(_env("SUGGEST_MIN_SCORE", "55")))

@@ -43,12 +43,26 @@ async def rematch(payload: dict):
     return {"listings": len(rows)}
 
 
-async def tick(last: dict[str, float]) -> None:
-    now = time.monotonic()
+async def tick(last: dict[str, float] | None = None) -> None:
+    """Queue each scheduled job that is due. "Due" is read from the jobs table itself, so it works the same in a
+    long-running worker and in short serverless calls (Vercel), and several workers never double up."""
     for kind, every in SCHEDULE:
-        if kind not in last or now - last[kind] >= every:   # everything runs once at start, then on its schedule
-            last[kind] = now
+        due = await db.val("""select coalesce(max(created_at) < now() - make_interval(secs => %s), true)
+                              from jobs where kind = %s and dedupe_key = %s""", (every, kind, f"schedule:{kind}"))
+        if due:
             await jobs.enqueue(kind, {}, dedupe_key=f"schedule:{kind}")
+
+
+async def run_for(seconds: float) -> dict:
+    """Serverless mode: queue what's due, then run ready jobs until the time is up (Vercel has no always-on worker).
+    Called by /v1/jobs/tick (the open app pings it) and the daily Vercel cron."""
+    t0 = time.monotonic()
+    await tick()
+    n = 0
+    while time.monotonic() - t0 < seconds and await jobs.run_one():
+        n += 1
+    left = await db.val("select count(*) from jobs where status = 'queued' and run_at <= now()")
+    return {"ran": n, "waiting": left}
 
 
 async def loop(stop: asyncio.Event, idle_s: float = 2.0) -> None:

@@ -120,6 +120,22 @@ async def telegram_webhook(request: Request):
     return {"ok": True}
 
 
+# ---------- background jobs without an always-on worker (Vercel) ----------
+@app.post("/v1/jobs/tick")
+async def jobs_tick(me: Me = Depends(current_me)):
+    """The open app pings this every 30 s and after actions that queue work. It runs due jobs for a few seconds.
+    Any signed-in person may trigger it; the jobs themselves run as the system, not as that person."""
+    return await worker.run_for(settings.tick_seconds)
+
+
+@app.get("/cron/tick")
+async def cron_tick(request: Request):
+    """Vercel Cron (and any outside scheduler such as cron-job.org) calls this with Authorization: Bearer CRON_SECRET."""
+    if not settings.cron_secret or request.headers.get("authorization") != f"Bearer {settings.cron_secret}":
+        raise HTTPException(401, "Bad secret")
+    return await worker.run_for(settings.tick_seconds * 2)
+
+
 # ---------- me, org, notifications ----------
 @app.get("/v1/me")
 async def get_me(me: Me = Depends(current_me)):

@@ -349,6 +349,17 @@ export async function listApprovals() { const m = await need(); if (m.user.role 
 export async function approveFollowUp(id, text) { await need("organizer"); await post(`/v1/approvals/${encodeURIComponent(id)}/approve`, { text }); emit({}); return true; }
 export async function dismissFollowUp(id) { await need("organizer"); await post(`/v1/approvals/${encodeURIComponent(id)}/dismiss`); emit({}); return true; }
 
+/* ---------- background work: on Vercel there's no always-on worker, so the open app nudges the backend to run
+   queued jobs (matching, screening, follow-ups, Telegram messages). Harmless when a real worker runs too. ---------- */
+let ticking = false, tickTimer = null;
+async function tick() {
+  if (ticking || !me) return;
+  ticking = true;
+  try { await post("/v1/jobs/tick"); } catch { /* next time */ } finally { ticking = false; }
+}
+export function nudgeJobs(delay = 800) { clearTimeout(tickTimer); tickTimer = setTimeout(tick, delay); }
+onChange((info) => { if (!info || !info.remote) nudgeJobs(); });   // after this person's own actions
+
 /* ---------- live updates: poll a cheap fingerprint and reload when it changes ---------- */
 async function check() {
   if (!me || document.hidden) return;
@@ -361,6 +372,7 @@ async function check() {
 function startPolling() {
   clearInterval(poller);
   poller = setInterval(check, 15000);
+  setInterval(() => { if (!document.hidden) tick(); }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
   check();
 }

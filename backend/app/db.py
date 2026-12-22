@@ -19,11 +19,19 @@ from psycopg_pool import AsyncConnectionPool
 from .config import settings
 
 pool: AsyncConnectionPool | None = None
+_loop = None
 
 
 async def open_pool(url: str | None = None) -> AsyncConnectionPool:
-    global pool
+    """One pool per process and event loop. Serverless runtimes (Vercel) may hand a later request a new loop,
+    and a pool can't be shared across loops, so it's rebuilt then."""
+    global pool, _loop
+    import asyncio
+    loop = asyncio.get_running_loop()
+    if pool is not None and _loop is not loop:
+        pool = None
     if pool is None:
+        _loop = loop
         url = url or settings.database_url
         if not url:
             raise RuntimeError("DATABASE_URL is not set")
