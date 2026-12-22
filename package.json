@@ -1,0 +1,11 @@
+{
+  "name": "roksponsor",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "dev": "node dev.mjs",
+    "seed": "node supabase/seed.mjs",
+    "seed:sql": "node supabase/seed.mjs --sql --with-users"
+  }
+}
