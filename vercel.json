@@ -4,25 +4,14 @@
   "buildCommand": null,
   "outputDirectory": "public",
   "cleanUrls": true,
-  "functions": {
-    "api/index.py": {
-      "maxDuration": 120,
-      "includeFiles": "backend/app/**",
-      "excludeFiles": "{public/**,docs/**,supabase/**,backend/tests/**}"
-    }
-  },
   "rewrites": [
-    { "source": "/api/:path*", "destination": "/api/index" }
-  ],
-  "crons": [
-    { "path": "/api/cron/tick", "schedule": "0 1 * * *" }
+    { "source": "/api/:path*", "destination": "https://YOUR-BACKEND.vercel.app/:path*" }
   ],
   "headers": [
     { "source": "/(.*)", "headers": [
       { "key": "X-Content-Type-Options", "value": "nosniff" },
       { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
       { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" }
-    ] },
-    { "source": "/api/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
+    ] }
   ]
 }

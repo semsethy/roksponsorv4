@@ -1,0 +1,5 @@
+tests
+Dockerfile
+.env
+**/__pycache__
+.pytest_cache

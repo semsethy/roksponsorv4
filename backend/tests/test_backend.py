@@ -289,16 +289,12 @@ def test_jobs_run_without_a_worker_through_tick_and_cron(api):
         object.__setattr__(config.settings, "cron_secret", "")
 
 
-def test_vercel_entry_strips_the_api_prefix(database):
-    import importlib.util
+def test_vercel_finds_the_backend_entrypoint():
+    """Vercel (Root Directory "backend") serves the FastAPI `app` from app/main.py; its config must point there."""
+    import json
     import pathlib
-    from fastapi.testclient import TestClient
-    spec = importlib.util.spec_from_file_location("vercel_index", pathlib.Path(__file__).resolve().parents[2] / "api/index.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    with TestClient(mod.app) as c:
-        assert c.get("/api/health").json()["database"] is True
-        assert c.get("/api/config").json()["api"] == "/api"
-        tok = c.post("/api/v1/auth/dev-sign-in", json={"email": SOKHA, "password": "demo1234"}).json()["access_token"]
-        assert c.get("/api/v1/me", headers={"Authorization": f"Bearer {tok}"}).json()["org"]["name"] == "Mekong Youth Network"
-        assert c.post("/api/telegram/webhook", json={}).status_code == 200
+    root = pathlib.Path(__file__).resolve().parents[1]
+    cfg = json.loads((root / "vercel.json").read_text())
+    assert "app/main.py" in cfg["functions"] and cfg["crons"][0]["path"] == "/cron/tick"
+    from app.main import app
+    assert {"/health", "/config", "/cron/tick", "/v1/jobs/tick", "/telegram/webhook"} <= {r.path for r in app.routes}
